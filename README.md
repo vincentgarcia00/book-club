@@ -1,3 +1,31 @@
+# Book Club
+
+## Ask the Book Club
+
+The public site still works without membership. The assistant is disabled by default. For a local demo with synthetic books, fake member sign-in, and mocked model replies, use Node.js 22 and Yarn Classic:
+
+```sh
+yarn install --frozen-lockfile
+npm --prefix backend run demo
+```
+
+Keep that terminal open. In a second terminal:
+
+```sh
+REACT_APP_BOOKCLUB_CHAT_ENABLED=true REACT_APP_BOOKCLUB_DEMO=true BROWSER=none yarn start
+```
+
+Open [http://localhost:3000/](http://localhost:3000/) and choose **Ask the Book Club → Sign in to chat**. Try the ranking starter, or open **The Glass Orchard**, select **Discuss this book**, and compare a spoiler-free overview with a full recap. No AWS credentials, real member ratings, or real sign-ins are used by this demo.
+
+- [Deployment and cutover runbook](docs/ask-the-book-club-deployment.md)
+- [AWS SAM template](backend/template.yaml)
+- [Chat API contract](docs/ask-the-book-club-api.md)
+- [Snapshot contract and refresh tests](backend/catalog/README.md)
+- [Public Pages asset inventory](docs/ask-the-book-club-public-assets.md)
+- [Local build and test results](docs/ask-the-book-club-verification.md)
+
+From the repository root, run `node --test backend/test/*.test.mjs backend/catalog/catalog.test.mjs backend/config/configure.test.mjs scripts/test/check-pages-build.test.mjs` and `CI=true yarn test --watchAll=false --runInBand`. The runbook lists the fixture Pages builds and AWS verification steps.
+
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 
 ## Available Scripts

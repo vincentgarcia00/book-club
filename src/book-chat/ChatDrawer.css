@@ -1,0 +1,31 @@
+.book-chat-drawer .ant-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: hidden;
+}
+.book-chat-drawer .ant-drawer-content {
+  color: var(--text-color);
+}
+.book-chat-heading { margin: 0; font-size: 1.05rem; }
+.book-chat-thread { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.book-chat-log { margin: 0; padding: 0; list-style: none; }
+.book-chat-line { padding: 8px 0; border-bottom: 1px solid var(--divider-color); }
+.book-chat-line p, .book-chat-draft { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.book-chat-sources { margin: 4px 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
+.book-chat-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.book-chat-controls > * { max-width: 100%; }
+.book-chat-controls .ant-btn { white-space: normal; height: auto; min-height: 32px; }
+.book-chat-form { position: relative; flex: none; display: grid; gap: 8px; }
+.book-chat-auth { overflow-y: auto; }
+.book-chat-context { min-width: 0; overflow-wrap: anywhere; }
+.book-chat-output-meta { font-size: 0.8rem; }
+.book-chat-trigger { line-height: 1.2; white-space: normal; height: auto; min-height: 32px; }
+
+@media (max-width: 575px) {
+  .book-chat-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
+  .book-chat-drawer .ant-drawer-body { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+  .book-chat-drawer textarea { font-size: 16px; }
+  .book-chat-heading { font-size: 1rem; }
+}

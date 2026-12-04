@@ -1,33 +1,39 @@
-# This workflow will do a clean installation of node dependencies, cache/restore them, build the source code and run tests across different versions of node
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-nodejs-with-github-actions
-
 name: Build Pages
 
 on:
   push:
     branches: ["master"]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [18.x]
-
     steps:
       - uses: actions/checkout@v4
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: "yarn"
-      - run: yarn
+          node-version: '22'
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+      - name: Configure Pages build
+        run: node backend/config/pages-env.mjs >> "$GITHUB_ENV"
+        env:
+          SITE_BASE_URL: ${{ vars.SITE_BASE_URL }}
+          BOOKCLUB_CHAT_ENABLED: ${{ vars.BOOKCLUB_CHAT_ENABLED }}
+          BOOKCLUB_API_URL: ${{ vars.BOOKCLUB_API_URL }}
+          BOOKCLUB_COGNITO_DOMAIN: ${{ vars.BOOKCLUB_COGNITO_DOMAIN }}
+          BOOKCLUB_COGNITO_CLIENT_ID: ${{ vars.BOOKCLUB_COGNITO_CLIENT_ID }}
+          BOOKCLUB_COGNITO_ISSUER: ${{ vars.BOOKCLUB_COGNITO_ISSUER }}
+          BOOKCLUB_AWS_REGION: ${{ vars.BOOKCLUB_AWS_REGION }}
       - run: yarn build
-
+        env:
+          CI: false
+      - run: node scripts/check-pages-build.mjs
       - name: Deploy with gh-pages
         run: |
           git remote set-url origin https://git:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git
-          yarn deploy -- -u "github-actions-bot <support+actions@github.com>"
+          yarn gh-pages -d build -u "github-actions-bot <support+actions@github.com>"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
