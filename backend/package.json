@@ -1,0 +1,10 @@
+{
+  "name": "book-club-chat-backend", "version": "0.1.0", "private": true, "type": "module",
+  "engines": {"node": ">=20"},
+  "scripts": {"test": "node --test test/*.test.mjs", "demo": "node src/demo.mjs"},
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.999.0",
+    "@aws-sdk/client-dynamodb": "^3.999.0",
+    "@aws-sdk/client-s3": "^3.999.0"
+  }
+}

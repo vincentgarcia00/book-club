@@ -1,3 +1,4 @@
+import { siteBasePath } from "../siteConfig";
 const Bylaws = () => {
 
   return (
@@ -14,7 +15,7 @@ const Bylaws = () => {
         <li>Best of meeting is 1st of January</li>
         <li>Worst book votes must be for completed books or DNF for badness with 10% minimum read</li>
       </ol>      
-      <img src="/book-club/bylaws.jpeg" alt="Bylaws" />
+      <img src={siteBasePath() + "bylaws.jpeg"} alt="Bylaws" />
     </div>
   );
 };

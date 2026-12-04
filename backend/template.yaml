@@ -1,0 +1,370 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Ask the Book Club (private catalog and authenticated chat)
+
+Parameters:
+  SiteBaseUrls:
+    Type: CommaDelimitedList
+    Description: Exact approved HTTPS Pages and optional explicit localhost URLs, including paths and trailing slashes.
+  CorsOrigins:
+    Type: CommaDelimitedList
+    Description: Exact origins generated from the approved sites and optional localhost callbacks.
+  EnableDevelopmentStage:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+  CognitoDomainPrefix:
+    Type: String
+    AllowedPattern: '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+    Description: Unique Cognito managed login domain prefix in the stack Region.
+  GitHubOidcProviderArn:
+    Type: String
+    AllowedPattern: 'arn:[a-z0-9-]+:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com'
+  PublisherSubject:
+    Type: String
+    AllowedPattern: 'repo:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:(ref:refs/heads/[A-Za-z0-9_./-]+|environment:[A-Za-z0-9_.-]+)'
+    Description: One exact GitHub OIDC subject for the active catalog publisher.
+  CatalogKey:
+    Type: String
+    Default: catalog/current.json
+    AllowedPattern: 'catalog/[A-Za-z0-9_-]+[.]json'
+  BedrockModelId:
+    Type: String
+    Default: us.amazon.ergo-1.0
+    AllowedPattern: 'us[.]amazon[.]ergo-1[.]0'
+  BedrockInferenceProfileArn:
+    Type: String
+    AllowedPattern: 'arn:[a-z0-9-]+:bedrock:[a-z0-9-]+:[0-9]{12}:inference-profile/us[.]amazon[.]ergo-1[.]0'
+  BedrockDestinationModelArns:
+    Type: CommaDelimitedList
+    AllowedPattern: 'arn:[a-z0-9-]+:bedrock:[a-z0-9-]+::foundation-model/amazon[.]ergo-1[.]0'
+  BedrockProjectArn:
+    Type: String
+    Default: none
+    AllowedPattern: '(none|arn:[a-z0-9-]+:bedrock:[a-z0-9-]+:[0-9]{12}:project/proj_[a-z0-9]+)'
+  DailyQuota:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    MaxValue: 100
+
+Conditions:
+  HasDevelopmentStage: !Equals [!Ref EnableDevelopmentStage, 'true']
+  HasBedrockProject: !Not [!Equals [!Ref BedrockProjectArn, none]]
+
+Resources:
+  CatalogBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireSupersededCatalogs
+            Status: Enabled
+            Prefix: catalog/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+  CatalogTransportPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CatalogBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTls
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt CatalogBucket.Arn
+              - !Sub '${CatalogBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+  CatalogPublisherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+                'token.actions.githubusercontent.com:sub': !Ref PublisherSubject
+      Policies:
+        - PolicyName: CurrentCatalogObjectOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${CatalogBucket.Arn}/${CatalogKey}'
+
+  ChatQuotaTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+  RequestDigestSecret:
+    Type: AWS::SecretsManager::Secret
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Stable keyed-digest secret for chat request deduplication.
+      GenerateSecretString:
+        ExcludePunctuation: true
+        PasswordLength: 48
+
+  MemberPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolTier: ESSENTIALS
+      DeletionProtection: ACTIVE
+      AutoVerifiedAttributes: [email]
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      EmailConfiguration:
+        EmailSendingAccount: COGNITO_DEFAULT
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          TemporaryPasswordValidityDays: 7
+  ChatScopeServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref MemberPool
+      Identifier: bookclub
+      Name: Book club member API
+      Scopes:
+        - ScopeName: chat
+          ScopeDescription: Ask the Book Club
+  MemberAppClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ChatScopeServer
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolId: !Ref MemberPool
+      ClientName: book-club-web
+      GenerateSecret: false
+      SupportedIdentityProviders: [COGNITO]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, bookclub/chat]
+      CallbackURLs: !Ref SiteBaseUrls
+      LogoutURLs: !Ref SiteBaseUrls
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+  MemberDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref MemberPool
+      ManagedLoginVersion: 2
+  MemberLoginBranding:
+    Type: AWS::Cognito::ManagedLoginBranding
+    DependsOn: MemberDomain
+    Properties:
+      UserPoolId: !Ref MemberPool
+      ClientId: !Ref MemberAppClient
+      UseCognitoProvidedValues: true
+
+  ChatLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-bookclub-chat'
+      RetentionInDays: 14
+  ChatApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${AWS::StackName}-bookclub-chat'
+      RetentionInDays: 14
+  ChatFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ScopedBookClubChat
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ChatLogGroup}:log-stream:*'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${CatalogBucket.Arn}/${CatalogKey}'
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt ChatQuotaTable.Arn
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Ref BedrockInferenceProfileArn
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Ref BedrockDestinationModelArns
+                Condition:
+                  ArnEquals:
+                    'bedrock:InferenceProfileArn': !Ref BedrockInferenceProfileArn
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !If
+                  - HasBedrockProject
+                  - !Ref BedrockProjectArn
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default'
+  ChatApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      DefinitionBody:
+        openapi: 3.0.1
+        info:
+          title: Ask the Book Club
+          version: '1.0'
+        paths: {}
+        # Keep the OpenAPI shape. SAM's CorsConfiguration collapses an intrinsic list.
+        x-amazon-apigateway-cors:
+          allowOrigins: !Ref CorsOrigins
+          allowMethods: [POST, OPTIONS]
+          allowHeaders: [Authorization, Content-Type]
+          maxAge: 300
+      Auth:
+        Authorizers:
+          MemberJwt:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${MemberPool}'
+              audience: [!Ref MemberAppClient]
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 2
+        ThrottlingBurstLimit: 5
+      AccessLogSettings:
+        DestinationArn: !GetAtt ChatApiLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","latency":"$context.responseLatency"}'
+  DevelopmentStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: HasDevelopmentStage
+    Properties:
+      ApiId: !Ref ChatApi
+      StageName: dev
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 2
+        ThrottlingBurstLimit: 5
+      AccessLogSettings:
+        DestinationArn: !GetAtt ChatApiLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","latency":"$context.responseLatency"}'
+  ChatFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
+    Properties:
+      CodeUri: .
+      Handler: src/lambda.handler
+      Runtime: nodejs22.x
+      MemorySize: 512
+      Timeout: 25
+      Role: !GetAtt ChatFunctionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ChatLogGroup
+      Environment:
+        Variables:
+          CATALOG_BUCKET: !Ref CatalogBucket
+          CATALOG_KEY: !Ref CatalogKey
+          BEDROCK_REGION: !Ref AWS::Region
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          BEDROCK_PROJECT_IDENTIFIER: !If [HasBedrockProject, !Ref BedrockProjectArn, '']
+          QUOTA_TABLE: !Ref ChatQuotaTable
+          DAILY_QUOTA: !Ref DailyQuota
+          EXPECTED_CLIENT_ID: !Ref MemberAppClient
+          REQUEST_DIGEST_KEY: !Sub '{{resolve:secretsmanager:${RequestDigestSecret}:SecretString}}'
+      Events:
+        ChatPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ChatApi
+            Path: /chat
+            Method: POST
+            PayloadFormatVersion: '2.0'
+            TimeoutInMillis: 24000
+            Auth:
+              Authorizer: MemberJwt
+              AuthorizationScopes: [bookclub/chat]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${ChatApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod'
+  DevelopmentApiUrl:
+    Condition: HasDevelopmentStage
+    Value: !Sub 'https://${ChatApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/dev'
+  CatalogBucketName:
+    Value: !Ref CatalogBucket
+  CatalogObjectKey:
+    Value: !Ref CatalogKey
+  PublisherRoleArn:
+    Value: !GetAtt CatalogPublisherRole.Arn
+  UserPoolId:
+    Value: !Ref MemberPool
+  ClientId:
+    Value: !Ref MemberAppClient
+  Scope:
+    Value: bookclub/chat
+  Issuer:
+    Value: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${MemberPool}'
+  LoginDomain:
+    Value: !Sub 'https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com'

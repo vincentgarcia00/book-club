@@ -1,0 +1,16 @@
+{
+  "region": "us-east-2",
+  "stackName": "bookclub-assistant",
+  "approvedSites": ["https://vincentgarcia00.github.io/book-club/"],
+  "localCallbacks": ["http://localhost:8788/"],
+  "developmentStage": true,
+  "publisher": { "repository": "vincentgarcia00/book-club", "branch": "master" },
+  "oidcProviderArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+  "cognitoDomainPrefix": "bookclub-replace-with-unique-prefix",
+  "catalogKey": "catalog/current.json",
+  "bedrock": {
+    "profileArn": "arn:aws:bedrock:us-east-2:123456789012:inference-profile/us.amazon.ergo-1.0",
+    "destinationArns": ["arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0"]
+  },
+  "dailyQuota": 20
+}

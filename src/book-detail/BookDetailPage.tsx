@@ -4,12 +4,15 @@ import Book from "book-history/components/Book";
 import { Link } from "wouter";
 import { ReadOutlined } from "@ant-design/icons";
 import LibbyIcon from "book-history/components/LibbyIcon";
+import { useBookChat } from "../book-chat/ChatProvider";
+import { chatConfig } from "../book-chat/config";
 
 interface IProps {
   book: IBook;
 }
 
 const BookDetailPage = ({ book }: IProps) => {
+  const chat = useBookChat();
   return (
     <div style={{ display: "flex", padding: "0 15px" }}>
       <Space align="start" size="large">
@@ -32,17 +35,18 @@ const BookDetailPage = ({ book }: IProps) => {
           </div>
           <div>Picked by {book.picked_by}</div>
           <div style={{ marginTop: 15 }}>
-            <Space>
-              <Link
+            <Space wrap>
+              {chat?.canDiscuss(book.id) && <Button onClick={() => chat.openChat(book.id)}>Discuss this book</Button>}
+              {chatConfig?.mode !== "demo" && <Link
                 href={`/search/${book.title}/${book.author
                   .split(" ")
                   .slice(-1)}`}
               >
                 <Button icon={<LibbyIcon />}>Find on Libby</Button>
-              </Link>
-              <a href={book.goodreads_link} target="_blank">
+              </Link>}
+              {book.goodreads_link && <a href={book.goodreads_link} target="_blank">
                 <Button icon={<ReadOutlined />}>Goodreads</Button>
-              </a>
+              </a>}
               {/* <a href={book.audible_link}>Audible</a> */}
             </Space>
           </div>
