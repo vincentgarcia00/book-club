@@ -1,13 +1,13 @@
 {
   "files": {
-    "main.css": "/book-club/static/css/main.11a3f4eb.css",
-    "main.js": "/book-club/static/js/main.699437db.js",
-    "index.html": "/book-club/index.html",
-    "main.11a3f4eb.css.map": "/book-club/static/css/main.11a3f4eb.css.map",
-    "main.699437db.js.map": "/book-club/static/js/main.699437db.js.map"
+    "main.css": "https://vincentgarcia00.github.io/book-club/static/css/main.60c219ff.css",
+    "main.js": "https://vincentgarcia00.github.io/book-club/static/js/main.b5af97e7.js",
+    "index.html": "https://vincentgarcia00.github.io/book-club/index.html",
+    "main.60c219ff.css.map": "https://vincentgarcia00.github.io/book-club/static/css/main.60c219ff.css.map",
+    "main.b5af97e7.js.map": "https://vincentgarcia00.github.io/book-club/static/js/main.b5af97e7.js.map"
   },
   "entrypoints": [
-    "static/css/main.11a3f4eb.css",
-    "static/js/main.699437db.js"
+    "static/css/main.60c219ff.css",
+    "static/js/main.b5af97e7.js"
   ]
 }
