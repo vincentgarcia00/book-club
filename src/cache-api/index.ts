@@ -1,12 +1,11 @@
 import IBook from "types/IBook";
+import { siteBasePath } from "../siteConfig";
 import { ICacheBook, ICacheBookStat } from "./ICacheBook";
 
-const isDevEnv = process.env.NODE_ENV === "development";
-const cachePrefix = isDevEnv ? "book-club/cache" : "cache";
 
 const getFromCache = (url: string) => {
   console.log("Load from cache", url);
-  return fetch(`${cachePrefix}/${url}`).then((response) => {
+  return fetch(`${siteBasePath()}cache/${url}`).then((response) => {
     if (!response.ok) {
       throw new Error(response.statusText);
     }

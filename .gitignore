@@ -23,3 +23,9 @@ yarn-debug.log*
 yarn-error.log*
 
 .idea
+
+# Ask the Book Club local build and operator configuration
+/backend/node_modules/
+/backend/.aws-sam/
+/backend/samconfig.toml
+/backend/config/deployment.local.json

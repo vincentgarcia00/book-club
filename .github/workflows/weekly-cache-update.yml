@@ -2,11 +2,25 @@ name: Weekly Cache Update
 
 on:
   schedule:
-    - cron: '0 7 * * 4' # 2 AM Central Time (CDT is UTC-5, so 2+5=7)
+    - cron: '0 7 * * 4' # Thursdays at 07:00 UTC
   workflow_dispatch:
+    inputs:
+      expected_candidate_digest:
+        description: "Reviewed private snapshot digest (required for first publish or row-loss override)"
+        type: string
+        required: false
+      expected_prior_version:
+        description: "Reviewed S3 VersionId (use NONE only for first publish)"
+        type: string
+        required: false
+
+permissions: {}
 
 jobs:
   update-cache:
+    if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -17,6 +31,17 @@ jobs:
         with:
           node-version: '18'
           cache: 'yarn'
+
+      - name: Configure Pages deployment
+        run: node backend/config/pages-env.mjs >> "$GITHUB_ENV"
+        env:
+          SITE_BASE_URL: ${{ vars.SITE_BASE_URL }}
+          BOOKCLUB_CHAT_ENABLED: ${{ vars.BOOKCLUB_CHAT_ENABLED }}
+          BOOKCLUB_API_URL: ${{ vars.BOOKCLUB_API_URL }}
+          BOOKCLUB_COGNITO_DOMAIN: ${{ vars.BOOKCLUB_COGNITO_DOMAIN }}
+          BOOKCLUB_COGNITO_CLIENT_ID: ${{ vars.BOOKCLUB_COGNITO_CLIENT_ID }}
+          BOOKCLUB_COGNITO_ISSUER: ${{ vars.BOOKCLUB_COGNITO_ISSUER }}
+          BOOKCLUB_AWS_REGION: ${{ vars.BOOKCLUB_AWS_REGION }}
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
@@ -41,6 +66,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CI: false
 
+      - name: Build and verify Pages assets
+        env:
+          CI: 'false'
+        run: |
+          yarn build
+          node scripts/check-pages-build.mjs
+
       - name: Stage updated cache
         run: git add public/
 
@@ -54,6 +86,41 @@ jobs:
       - name: Deploy with gh-pages
         run: |
           git remote set-url origin https://git:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git
-          yarn deploy -- -u "github-actions-bot <support+actions@github.com>"
+          yarn gh-pages -d build -u "github-actions-bot <support+actions@github.com>"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-private-catalog:
+    if: github.ref == 'refs/heads/master' && vars.BOOKCLUB_CATALOG_PUBLISH_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: private-bookclub-catalog
+      cancel-in-progress: false
+    timeout-minutes: 8
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Authenticate scoped catalog publisher
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.BOOKCLUB_AWS_REGION || 'us-east-2' }}
+          role-to-assume: ${{ vars.BOOKCLUB_CATALOG_PUBLISH_ROLE_ARN }}
+          role-session-name: bookclub-catalog-${{ github.run_id }}
+      - name: Validate all sources and publish one private snapshot
+        run: node backend/catalog/publish.mjs
+        env:
+          SHEETDB_URL: ${{ secrets.SHEETDB_URL }}
+          SHEETDB_API_ID: ${{ secrets.SHEETDB_API_ID }}
+          SHEETDB_API_KEY: ${{ secrets.SHEETDB_API_KEY }}
+          BOOKCLUB_AWS_REGION: ${{ vars.BOOKCLUB_AWS_REGION || 'us-east-2' }}
+          BOOKCLUB_CATALOG_BUCKET: ${{ vars.BOOKCLUB_CATALOG_BUCKET }}
+          BOOKCLUB_CATALOG_KEY: ${{ vars.BOOKCLUB_CATALOG_KEY || 'catalog/current.json' }}
+          BOOKCLUB_EXPECTED_CANDIDATE_DIGEST: ${{ inputs.expected_candidate_digest }}
+          BOOKCLUB_EXPECTED_PRIOR_VERSION: ${{ inputs.expected_prior_version }}
